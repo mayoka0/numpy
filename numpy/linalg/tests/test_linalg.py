@@ -1108,6 +1108,33 @@ class TestLstsq(LstsqCases):
         x, residuals, rank, s = linalg.lstsq(a, b, rcond=None)
         assert_(rank == 3)
 
+    @pytest.mark.parametrize("dtype", [double, cdouble])
+    @pytest.mark.parametrize(("rcond", "expected", "rank"), [
+        (1.0, [1, 0], 1),
+        (2.0, [0, 0], 0),
+    ])
+    def test_large_rcond(self, dtype, rcond, expected, rank):
+        a = np.diag(np.array([2, 1], dtype=dtype))
+        x, residuals, actual_rank, s = linalg.lstsq(a, [2, 1], rcond=rcond)
+        assert_equal(actual_rank, rank)
+        assert_allclose(x, expected)
+        assert_equal(residuals, [])
+        assert_allclose(s, [2, 1])
+
+    def test_unit_rcond_repeated_largest(self):
+        a = np.array([[2j, 0], [0, -2j], [0, 0]])
+        x, residuals, rank, s = linalg.lstsq(a, [2j, -2j, 3], rcond=1)
+        assert_equal(rank, 2)
+        assert_allclose(x, [1, 1])
+        assert_allclose(residuals, [9])
+        assert_allclose(s, [2, 2])
+
+    def test_unit_rcond_complex_subnormal(self):
+        a = np.diag([1e-310j, 5e-311j])
+        x, _, rank, _ = linalg.lstsq(a, a.diagonal(), rcond=1)
+        assert_equal(rank, 1)
+        assert_allclose(x, [1, 0])
+
     @pytest.mark.parametrize('dtype', [single, double, csingle, cdouble])
     @pytest.mark.parametrize('val', [np.inf, -np.inf, np.nan])
     def test_nonfinite(self, dtype, val):

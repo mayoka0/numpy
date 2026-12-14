@@ -2527,10 +2527,49 @@ def lstsq(a, b, rcond=None):
         # the array one larger in that axis
         b = zeros(b.shape[:-2] + (m, n_rhs + 1), dtype=b.dtype)
 
+    cutoff = asarray(rcond)
     with errstate(call=_raise_linalgerror_lstsq, invalid='call',
                   over='ignore', divide='ignore', under='ignore'):
-        x, resids, rank, s = _umath_linalg.lstsq(a, b, rcond,
-                                                 signature=signature)
+        if (m and n and cutoff.ndim == 0 and cutoff.dtype.kind in "biuf"
+                and double(cutoff) >= 1):
+            # GELSD replaces rcond >= 1 with machine precision.
+            a = a.astype(t, casting="same_kind", copy=False)
+            b = b.astype(t, casting="same_kind", copy=False)
+            resids = empty(0, dtype=result_real_t)
+            if double(cutoff) > 1:
+                s = svd(a, compute_uv=False)
+                x = zeros((n, b.shape[-1]), dtype=t)
+                rank = intc(0)
+            else:
+                u, s, vh = svd(a, full_matrices=False)
+                scale = 1.0
+                if s[0] == inf:
+                    scale = 2.0 * max(m, n)
+                    u, s, vh = svd(a / scale, full_matrices=False)
+                sigma = s[0]
+                keep = (s == sigma) & (s > 0)
+                rank = intc(count_nonzero(keep))
+                if rank == n and m > n:
+                    # Use GELSD's orthogonal residuals for a full-rank fit.
+                    x, resids, _, _ = _umath_linalg.lstsq(
+                        a, b, -1.0, signature=signature)
+                elif rank:
+                    uh = u[:, keep].conj().T
+                    if sigma >= 1:
+                        coefficients = uh @ (b / scale / sigma)
+                    else:
+                        coefficients = uh @ b
+                        # Divide componentwise to avoid a complex reciprocal.
+                        coefficients.real /= sigma
+                        if isComplexType(t):
+                            coefficients.imag /= sigma
+                    x = vh[keep].conj().T @ coefficients
+                else:
+                    x = zeros((n, b.shape[-1]), dtype=t)
+                s *= scale
+        else:
+            x, resids, rank, s = _umath_linalg.lstsq(a, b, rcond,
+                                                     signature=signature)
     if m == 0:
         x[...] = 0
     if n_rhs == 0:
